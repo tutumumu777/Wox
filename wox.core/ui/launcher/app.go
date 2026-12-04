@@ -1854,6 +1854,16 @@ func launcherToolbarHeightIncluded(hideToolbar, hasContent, previewFullscreen, c
 
 // launcherWindowOrigin keeps user-moved windows in place while preserving a bottom query box during height changes.
 func launcherWindowOrigin(params showAppParams, current woxui.Rect, targetHeight float32, useShowPosition bool, bottomAnchor float32) (x, y, nextAnchor float32) {
+	// A result-driven resize passes useShowPosition=false and normally inherits the
+	// window's live origin. On Linux the first Bounds() read after showing can still
+	// report 0,0 because the window was just mapped, and adopting that value dragged
+	// the launcher back to the top-left corner right after it had been centered.
+	// Fall back to the show position (or the remembered anchor) in that case.
+	if !useShowPosition && current.X == 0 && current.Y == 0 && params.Position.Type != "" {
+		if params.Position.X != 0 || params.Position.Y != 0 {
+			useShowPosition = true
+		}
+	}
 	if !params.QueryBoxAtBottom {
 		if useShowPosition {
 			return float32(params.Position.X), float32(params.Position.Y), 0
