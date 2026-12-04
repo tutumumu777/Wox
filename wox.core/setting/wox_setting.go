@@ -79,7 +79,14 @@ type WoxSetting struct {
 	// The setting is stored as an enum instead of individual dimensions so Go
 	// window estimates and UI rendering can derive the same compact,
 	// normal, comfortable, and large sizes without expanding the settings DTO.
-	UiDensity                 *WoxSettingValue[UiDensity]
+	UiDensity *WoxSettingValue[UiDensity]
+	// UiScale multiplies every authored size on top of UiDensity, for HiDPI
+	// panels where the desktop reports whole-number scaling only. Linux GTK
+	// hands the launcher an integer scale factor, so a 150% desktop renders at
+	// 100%; this setting lets the user compensate without forcing GDK_SCALE on
+	// the whole process, which would also inflate unrelated windows.
+	// Stored per platform because display scaling follows the physical machine.
+	UiScale                   *PlatformValue[float64]
 	ThemeId                   *WoxSettingValue[string]
 	AppFontFamily             *PlatformValue[string]
 	EnableQueryCompletionHint *WoxSettingValue[bool]
@@ -419,6 +426,32 @@ func UiDensityScale(density UiDensity) float32 {
 	return float32(UiDensityMultiplier(density))
 }
 
+const (
+	// UiScaleMin and UiScaleMax bound the HiDPI multiplier. Below 1 text stops
+	// being readable, and above 3 the Settings window is wider than a 1080p
+	// desktop, which would leave the window unable to fit on screen.
+	UiScaleMin = 1.0
+	UiScaleMax = 3.0
+)
+
+// NormalizeUiScale clamps a stored or requested scale into the supported range.
+// Zero and NaN fall back to 1 so a corrupt row cannot blank the UI.
+func NormalizeUiScale(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < UiScaleMin {
+		return UiScaleMin
+	}
+	if value > UiScaleMax {
+		return UiScaleMax
+	}
+	// Keep two decimals so the UI can present 1, 1.25, 1.5, 2 without drift.
+	return math.Round(value*100) / 100
+}
+
+// IsValidUiScale lets the setting validator reject values outside the range.
+func IsValidUiScale(value float64) bool {
+	return !math.IsNaN(value) && value >= UiScaleMin && value <= UiScaleMax
+}
+
 // ScaleUiDensity rounds a normal-density size into the selected interface-size bucket.
 // A normal density returns the authored size unchanged.
 func ScaleUiDensity(value float32, density UiDensity) float32 {
@@ -464,13 +497,17 @@ type QueryCompletionFeedback struct {
 	LastAcceptedTimestamp int64
 }
 
-// defaultLinuxMainHotkey is Ctrl+Space on Linux, and Alt+Space on Omarchy.
-// Onboarding shows this platform default, so the guide does not offer Ctrl+Space there.
+// defaultLinuxMainHotkey is Alt+Space on Linux.
+//
+// Upstream used Ctrl+Space for non-Omarchy desktops, but that collides with the
+// input-method switch key on the most common Chinese and Japanese setups
+// (fcitx5 ships Control+space in Hotkey/TriggerKeys by default), so the launcher
+// and the IME fight over the same chord. Alt+Space is free on stock GNOME and
+// only conflicts with the window menu on a few themes, which Wox already
+// documents as a rebindable default.
+// Onboarding shows this platform default, so the guide stays consistent with it.
 func defaultLinuxMainHotkey() string {
-	if util.IsOmarchy() {
-		return "alt+space"
-	}
-	return "ctrl+space"
+	return "alt+space"
 }
 
 func NewWoxSetting(store *WoxSettingStore) *WoxSetting {
@@ -509,6 +546,7 @@ func NewWoxSetting(store *WoxSettingStore) *WoxSetting {
 		AppWidth:                           NewWoxSettingValue(store, "AppWidth", 750),
 		MaxResultCount:                     NewWoxSettingValue(store, "MaxResultCount", 8),
 		UiDensity:                          NewWoxSettingValueWithValidator(store, "UiDensity", UiDensityNormal, IsValidUiDensity),
+		UiScale:                            NewPlatformValue(store, "UiScale", 1.0, 1.0, 1.0),
 		ThemeId:                            NewWoxSettingValue(store, "ThemeId", DefaultThemeId),
 		AppFontFamily:                      NewPlatformValue(store, "AppFontFamily", "", "", ""),
 		EnableQueryCompletionHint:          NewWoxSettingValue(store, "EnableQueryCompletionHint", false),

@@ -17,9 +17,14 @@ type PageHeaderProps struct {
 }
 
 // WoxPageHeader builds the shared title and description block used by settings pages.
+//
+// The height and the row gap follow Theme.Scaled alongside the two font sizes.
+// Leaving them authored while the text grew made the description overlap the
+// next section header at Interface size and HiDPI scales.
 func WoxPageHeader(props PageHeaderProps) woxwidget.Widget {
-	return woxwidget.Container{Width: props.Width, Height: PageHeaderHeight, Child: woxwidget.Flex{Axis: woxwidget.Vertical, Gap: 6, Children: []woxwidget.Widget{
-		woxwidget.Text{Value: props.Title, Style: woxui.TextStyle{Size: props.Theme.Scaled(SettingsPageTitleFontSize), Weight: woxui.FontWeightSemibold}, Color: props.Theme.InputText},
-		woxwidget.Text{Value: props.Description, Style: woxui.TextStyle{Size: props.Theme.Scaled(SettingsPageDescriptionFontSize)}, Color: props.Theme.TextSecondary},
+	theme := props.Theme
+	return woxwidget.Container{Width: props.Width, Height: theme.Scaled(PageHeaderHeight), Child: woxwidget.Flex{Axis: woxwidget.Vertical, Gap: theme.Scaled(6), Children: []woxwidget.Widget{
+		woxwidget.Text{Value: props.Title, Style: woxui.TextStyle{Size: theme.Scaled(SettingsPageTitleFontSize), Weight: woxui.FontWeightSemibold}, Color: theme.InputText},
+		woxwidget.Text{Value: props.Description, Style: woxui.TextStyle{Size: theme.Scaled(SettingsPageDescriptionFontSize)}, Color: theme.TextSecondary},
 	}}}
 }

@@ -96,6 +96,7 @@ func (s *CoreServices) GeneralSettings(ctx context.Context, sessionID string) (c
 		AppWidth:                           woxSetting.AppWidth.Get(),
 		MaxResultCount:                     woxSetting.MaxResultCount.Get(),
 		UIDensity:                          woxSetting.UiDensity.Get(),
+		UIScale:                            setting.NormalizeUiScale(woxSetting.UiScale.Get()),
 		ThemeID:                            woxSetting.ThemeId.Get(),
 		AppFontFamily:                      woxSetting.AppFontFamily.Get(),
 		EnableQueryCompletionHint:          woxSetting.EnableQueryCompletionHint.Get(),
@@ -339,6 +340,14 @@ func (s *CoreServices) UpdateGeneralSetting(ctx context.Context, sessionID strin
 		density := setting.NormalizeUiDensity(value)
 		updatedValue = string(density)
 		if err := woxSetting.UiDensity.Set(density); err != nil {
+			return err
+		}
+	case "UiScale":
+		scale := setting.NormalizeUiScale(floatValue)
+		// Echo the clamped value so the UI field cannot keep showing 0.5 after
+		// the store silently corrected it to 1.
+		updatedValue = strconv.FormatFloat(scale, 'f', -1, 64)
+		if err := woxSetting.UiScale.Set(scale); err != nil {
 			return err
 		}
 	case "ThemeId":

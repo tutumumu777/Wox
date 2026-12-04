@@ -28,10 +28,18 @@ func (a *settingsWindowController) ensureSettingsWindow() (*woxui.ManagedWindow,
 			return
 		}
 		host := woxwidget.NewHost(a.buildSettings)
+		// Resolve the HiDPI size once so the authored default, the draggable floor,
+		// and the centering call below all agree.
+		windowSize, minWindowSize := settingsWindowSize(a.uiScale)
 		managed, _, openErr = a.windows.Open(settingsWindowID, woxui.WindowOptions{
-			Title:            a.settingsWindowTitle(),
-			Size:             woxui.Size{Width: settingsWindowWidth, Height: settingsWindowHeight},
-			Role:             woxui.WindowRoleApplication,
+			Title: a.settingsWindowTitle(),
+			Size:  windowSize,
+			Role:  woxui.WindowRoleApplication,
+			// Let the user drag the Settings window bigger. The default size stays
+			// 1140x760, but on HiDPI displays that is physically tiny, and a locked
+			// window leaves no workaround short of forcing GDK_SCALE globally.
+			Resizable:        true,
+			MinSize:          minWindowSize,
 			TitleBarControls: woxui.TitleBarControls{Height: launcherview.SettingsTitleBarHeight, Close: true, Minimize: true},
 			OnFrame:          host.Frame,
 			OnPointer: func(event woxui.PointerEvent) {

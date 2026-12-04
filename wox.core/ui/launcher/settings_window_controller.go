@@ -43,8 +43,11 @@ type settingsWindowController struct {
 	// until the pointer click that caused the blur either saves another setting or releases.
 	pendingBuiltInText *pendingBuiltInText
 	// flash names the row highlighted after search navigation until flashTimer clears it.
-	flash                    string
-	flashTimer               *time.Timer
+	flash      string
+	flashTimer *time.Timer
+	// uiScale mirrors the applied UiScale so window creation can size the Settings
+	// window without reaching back into the settings service from the UI thread.
+	uiScale                  float64
 	inlineTooltip            *settingsInlineTooltipState
 	inlineTooltipRevision    atomic.Uint64
 	cloudPlanTooltip         *cloudPlanTooltipState

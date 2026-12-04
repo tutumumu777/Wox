@@ -21,7 +21,17 @@ type launcherDensityMetrics struct {
 
 // launcherDensityMetricsFor keeps native launcher geometry aligned with Flutter's density buckets.
 func launcherDensityMetricsFor(value string) launcherDensityMetrics {
+	return launcherDensityMetricsForScale(value, 1)
+}
+
+// launcherDensityMetricsForScale layers the HiDPI UiScale on top of the density
+// bucket. GTK only reports whole-number display scales to the launcher, so a
+// 150% desktop arrives as 100% and every window is authored too small; UiScale
+// is the user-visible compensation, and it has to reach the same numbers the UI
+// renderer uses or the launcher window would clip its own content.
+func launcherDensityMetricsForScale(value string, uiScale float64) launcherDensityMetrics {
 	scale := setting.UiDensityScale(setting.NormalizeUiDensity(value))
+	scale *= float32(setting.NormalizeUiScale(uiScale))
 	metrics := launcherDensityMetrics{scale: scale}
 	metrics.queryBoxHeight = metrics.scaled(55)
 	metrics.resultRowBaseHeight = metrics.scaled(50)

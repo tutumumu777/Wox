@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 	"wox/network"
@@ -21,7 +23,28 @@ import (
 const (
 	settingsWindowWidth  = woxcomponent.SettingsWindowWidth
 	settingsWindowHeight = woxcomponent.SettingsWindowHeight
+	// Minimum draggable size. The Settings rail alone needs 244px, and the content
+	// panes below this stop being readable, so this is the floor rather than the
+	// default. Both axes stay under the default so shrinking is possible.
+	settingsWindowMinWidth  = float32(720)
+	settingsWindowMinHeight = float32(520)
 )
+
+// settingsWindowSize applies the HiDPI UiScale to the authored Settings size.
+// The window is the most visible casualty of a fractional desktop scale: GTK
+// reports an integer factor, so on a 150% panel the authored 1140x760 lands
+// physically too small to read. Scaling here keeps the default draggable floor
+// proportional instead of pinning it to the authored 720x520.
+func settingsWindowSize(uiScale float64) (size woxui.Size, minSize woxui.Size) {
+	scale := float32(setting.NormalizeUiScale(uiScale))
+	return woxui.Size{
+			Width:  float32(math.Round(float64(settingsWindowWidth * scale))),
+			Height: float32(math.Round(float64(settingsWindowHeight * scale))),
+		}, woxui.Size{
+			Width:  float32(math.Round(float64(settingsWindowMinWidth * scale))),
+			Height: float32(math.Round(float64(settingsWindowMinHeight * scale))),
+		}
+}
 
 type settingWindowContext struct {
 	Path   string `json:"Path"`
@@ -42,54 +65,57 @@ type settingsInlineTooltipSnapshot struct {
 }
 
 type settingsData struct {
-	EnableAutostart                    bool
-	LogLevel                           string
-	MainHotkey                         string
-	MainHotkeyRegistrationFailed       bool
-	MainHotkeyRegistrationError        string
-	SelectionHotkey                    string
-	RefinementHotkey                   string
-	ActionPanelHotkey                  string
-	NavigationBindings                 setting.NavigationBindingMode
-	IgnoreHotkeysOnFullscreen          bool
-	FullscreenDetectionSupported       bool
-	IgnoredHotkeyApps                  json.RawMessage
-	QueryHotkeys                       []queryHotkeySetting
-	ResultBindings                     []setting.ResultBinding
-	QueryAliases                       []queryAliasSetting
-	TrayQueries                        json.RawMessage
-	IsLinuxWaylandSession              bool
-	SelectionQuerySupported            bool
-	TrayQuerySupported                 bool
-	UseSoftwareRendering               bool
-	SoftwareRenderingRestartRequired   bool
-	UsePinYin                          bool
-	SwitchInputMethodABC               bool
-	HideOnStart                        bool
-	OnboardingFinished                 bool
-	HideOnLostFocus                    bool
-	ShowTray                           bool
-	LangCode                           string
-	LaunchMode                         string
-	StartPage                          string
-	HttpProxyEnabled                   bool
-	HttpProxyURL                       string `json:"HttpProxyUrl"`
-	ShowPosition                       string
-	ShowDisplay                        setting.ShowDisplayTarget
-	EnableAutoBackup                   bool
-	EnableAutoUpdate                   bool
-	ManagedUpdateCommand               string
-	ReleaseChannel                     string
-	EnableAnonymousUsageStats          bool
-	EnablePrivacyMode                  bool
-	EnableOfflineMode                  bool
-	CustomPythonPath                   string
-	CustomNodejsPath                   string
-	CloudSyncServerURL                 string `json:"CloudSyncServerUrl"`
-	AppWidth                           int
-	MaxResultCount                     int
-	UIDensity                          string `json:"UiDensity"`
-	ThemeID                            string `json:"ThemeId"`
+	EnableAutostart                  bool
+	LogLevel                         string
+	MainHotkey                       string
+	MainHotkeyRegistrationFailed     bool
+	MainHotkeyRegistrationError      string
+	SelectionHotkey                  string
+	RefinementHotkey                 string
+	ActionPanelHotkey                string
+	NavigationBindings               setting.NavigationBindingMode
+	IgnoreHotkeysOnFullscreen        bool
+	FullscreenDetectionSupported     bool
+	IgnoredHotkeyApps                json.RawMessage
+	QueryHotkeys                     []queryHotkeySetting
+	ResultBindings                   []setting.ResultBinding
+	QueryAliases                     []queryAliasSetting
+	TrayQueries                      json.RawMessage
+	IsLinuxWaylandSession            bool
+	SelectionQuerySupported          bool
+	TrayQuerySupported               bool
+	UseSoftwareRendering             bool
+	SoftwareRenderingRestartRequired bool
+	UsePinYin                        bool
+	SwitchInputMethodABC             bool
+	HideOnStart                      bool
+	OnboardingFinished               bool
+	HideOnLostFocus                  bool
+	ShowTray                         bool
+	LangCode                         string
+	LaunchMode                       string
+	StartPage                        string
+	HttpProxyEnabled                 bool
+	HttpProxyURL                     string `json:"HttpProxyUrl"`
+	ShowPosition                     string
+	ShowDisplay                      setting.ShowDisplayTarget
+	EnableAutoBackup                 bool
+	EnableAutoUpdate                 bool
+	ManagedUpdateCommand             string
+	ReleaseChannel                   string
+	EnableAnonymousUsageStats        bool
+	EnablePrivacyMode                bool
+	EnableOfflineMode                bool
+	CustomPythonPath                 string
+	CustomNodejsPath                 string
+	CloudSyncServerURL               string `json:"CloudSyncServerUrl"`
+	AppWidth                         int
+	MaxResultCount                   int
+	UIDensity                        string `json:"UiDensity"`
+	// UIScale is the HiDPI multiplier the backend resolved, mirrored here so the
+	// Settings page, window sizing, and density metrics read one value.
+	UIScale                            float64 `json:"UiScale"`
+	ThemeID                            string  `json:"ThemeId"`
 	AppFontFamily                      string
 	EnableQueryCompletionHint          bool
 	EnableGlance                       bool
@@ -460,7 +486,10 @@ func (a *App) openSettings(windowContext settingWindowContext) error {
 	if err := settingsWindow.SetTextInputState(woxui.TextInputState{}); err != nil {
 		return err
 	}
-	if err := settingsWindow.CenterOnMouseScreen(woxui.Size{Width: settingsWindowWidth, Height: settingsWindowHeight}); err != nil {
+	// Center with the same HiDPI-adjusted size the window was created with, so the
+	// placement math matches the real frame instead of the authored default.
+	centerSize, _ := settingsWindowSize(a.settingsWindow.uiScale)
+	if err := settingsWindow.CenterOnMouseScreen(centerSize); err != nil {
 		return err
 	}
 	if err := a.notifySettingViewChanged(true); err != nil {
@@ -571,7 +600,10 @@ func (a *App) reloadSettingsWithForms(forceForms bool) error {
 			a.generalSettings.SetForm(&generalForm)
 		}
 
-		nextDensityMetrics := launcherDensityMetricsFor(data.UIDensity)
+		nextDensityMetrics := launcherDensityMetricsForScale(data.UIDensity, data.UIScale)
+		// Keep the controller's copy current before any window is created, so a
+		// Settings window opened later in this session starts at the right size.
+		a.settingsWindow.uiScale = setting.NormalizeUiScale(data.UIScale)
 		densityChanged = a.appearance.densityMetrics != nextDensityMetrics
 		a.appearance.densityMetrics = nextDensityMetrics
 		// Domain controllers receive the same authoritative payload in one UI transaction.
@@ -652,53 +684,56 @@ func settingsDataFromContract(loaded contract.GeneralSettings) (settingsData, er
 		queryAliases[index] = queryAliasSetting{Alias: item.Alias, Query: item.Query, Disabled: item.Disabled}
 	}
 	return settingsData{
-		EnableAutostart:                    loaded.EnableAutostart,
-		LogLevel:                           loaded.LogLevel,
-		MainHotkey:                         loaded.MainHotkey,
-		MainHotkeyRegistrationFailed:       loaded.MainHotkeyRegistrationFailed,
-		MainHotkeyRegistrationError:        loaded.MainHotkeyRegistrationError,
-		SelectionHotkey:                    loaded.SelectionHotkey,
-		RefinementHotkey:                   loaded.RefinementHotkey,
-		ActionPanelHotkey:                  loaded.ActionPanelHotkey,
-		NavigationBindings:                 loaded.NavigationBindings,
-		IgnoreHotkeysOnFullscreen:          loaded.IgnoreHotkeysOnFullscreen,
-		FullscreenDetectionSupported:       loaded.FullscreenDetectionSupported,
-		IgnoredHotkeyApps:                  ignoredHotkeyApps,
-		QueryHotkeys:                       queryHotkeys,
-		ResultBindings:                     setting.CloneResultBindings(loaded.ResultBindings),
-		QueryAliases:                       queryAliases,
-		TrayQueries:                        trayQueries,
-		IsLinuxWaylandSession:              loaded.IsLinuxWaylandSession,
-		SelectionQuerySupported:            loaded.SelectionQuerySupported,
-		TrayQuerySupported:                 loaded.TrayQuerySupported,
-		UseSoftwareRendering:               loaded.UseSoftwareRendering,
-		SoftwareRenderingRestartRequired:   loaded.SoftwareRenderingRestartRequired,
-		UsePinYin:                          loaded.UsePinYin,
-		SwitchInputMethodABC:               loaded.SwitchInputMethodABC,
-		HideOnStart:                        loaded.HideOnStart,
-		OnboardingFinished:                 loaded.OnboardingFinished,
-		HideOnLostFocus:                    loaded.HideOnLostFocus,
-		ShowTray:                           loaded.ShowTray,
-		LangCode:                           string(loaded.LangCode),
-		LaunchMode:                         string(loaded.LaunchMode),
-		StartPage:                          string(loaded.StartPage),
-		HttpProxyEnabled:                   loaded.HTTPProxyEnabled,
-		HttpProxyURL:                       loaded.HTTPProxyURL,
-		ShowPosition:                       string(loaded.ShowPosition),
-		ShowDisplay:                        loaded.ShowDisplay,
-		EnableAutoBackup:                   loaded.EnableAutoBackup,
-		EnableAutoUpdate:                   loaded.EnableAutoUpdate,
-		ManagedUpdateCommand:               loaded.ManagedUpdateCommand,
-		ReleaseChannel:                     string(loaded.ReleaseChannel),
-		EnableAnonymousUsageStats:          loaded.EnableAnonymousUsageStats,
-		EnablePrivacyMode:                  loaded.EnablePrivacyMode,
-		EnableOfflineMode:                  loaded.EnableOfflineMode,
-		CustomPythonPath:                   loaded.CustomPythonPath,
-		CustomNodejsPath:                   loaded.CustomNodejsPath,
-		CloudSyncServerURL:                 loaded.CloudSyncServerURL,
-		AppWidth:                           loaded.AppWidth,
-		MaxResultCount:                     loaded.MaxResultCount,
-		UIDensity:                          string(loaded.UIDensity),
+		EnableAutostart:                  loaded.EnableAutostart,
+		LogLevel:                         loaded.LogLevel,
+		MainHotkey:                       loaded.MainHotkey,
+		MainHotkeyRegistrationFailed:     loaded.MainHotkeyRegistrationFailed,
+		MainHotkeyRegistrationError:      loaded.MainHotkeyRegistrationError,
+		SelectionHotkey:                  loaded.SelectionHotkey,
+		RefinementHotkey:                 loaded.RefinementHotkey,
+		ActionPanelHotkey:                loaded.ActionPanelHotkey,
+		NavigationBindings:               loaded.NavigationBindings,
+		IgnoreHotkeysOnFullscreen:        loaded.IgnoreHotkeysOnFullscreen,
+		FullscreenDetectionSupported:     loaded.FullscreenDetectionSupported,
+		IgnoredHotkeyApps:                ignoredHotkeyApps,
+		QueryHotkeys:                     queryHotkeys,
+		ResultBindings:                   setting.CloneResultBindings(loaded.ResultBindings),
+		QueryAliases:                     queryAliases,
+		TrayQueries:                      trayQueries,
+		IsLinuxWaylandSession:            loaded.IsLinuxWaylandSession,
+		SelectionQuerySupported:          loaded.SelectionQuerySupported,
+		TrayQuerySupported:               loaded.TrayQuerySupported,
+		UseSoftwareRendering:             loaded.UseSoftwareRendering,
+		SoftwareRenderingRestartRequired: loaded.SoftwareRenderingRestartRequired,
+		UsePinYin:                        loaded.UsePinYin,
+		SwitchInputMethodABC:             loaded.SwitchInputMethodABC,
+		HideOnStart:                      loaded.HideOnStart,
+		OnboardingFinished:               loaded.OnboardingFinished,
+		HideOnLostFocus:                  loaded.HideOnLostFocus,
+		ShowTray:                         loaded.ShowTray,
+		LangCode:                         string(loaded.LangCode),
+		LaunchMode:                       string(loaded.LaunchMode),
+		StartPage:                        string(loaded.StartPage),
+		HttpProxyEnabled:                 loaded.HTTPProxyEnabled,
+		HttpProxyURL:                     loaded.HTTPProxyURL,
+		ShowPosition:                     string(loaded.ShowPosition),
+		ShowDisplay:                      loaded.ShowDisplay,
+		EnableAutoBackup:                 loaded.EnableAutoBackup,
+		EnableAutoUpdate:                 loaded.EnableAutoUpdate,
+		ManagedUpdateCommand:             loaded.ManagedUpdateCommand,
+		ReleaseChannel:                   string(loaded.ReleaseChannel),
+		EnableAnonymousUsageStats:        loaded.EnableAnonymousUsageStats,
+		EnablePrivacyMode:                loaded.EnablePrivacyMode,
+		EnableOfflineMode:                loaded.EnableOfflineMode,
+		CustomPythonPath:                 loaded.CustomPythonPath,
+		CustomNodejsPath:                 loaded.CustomNodejsPath,
+		CloudSyncServerURL:               loaded.CloudSyncServerURL,
+		AppWidth:                         loaded.AppWidth,
+		MaxResultCount:                   loaded.MaxResultCount,
+		UIDensity:                        string(loaded.UIDensity),
+		// Carry the HiDPI multiplier into the launcher snapshot; without this the
+		// window sizing and density metrics would always see the zero value.
+		UIScale:                            setting.NormalizeUiScale(loaded.UIScale),
 		ThemeID:                            loaded.ThemeID,
 		AppFontFamily:                      loaded.AppFontFamily,
 		EnableQueryCompletionHint:          loaded.EnableQueryCompletionHint,
@@ -861,7 +896,7 @@ func (a *App) settingsSnapshot() settingsSnapshot {
 		tooltip:      tooltip,
 		search:       search,
 		update:       update,
-		palette:      settingsPalette(),
+		palette:      settingsPaletteFor(a.appearance.palette),
 		plugins:      plugins,
 		hotkey:       hotkey,
 		appearance:   appearance,
@@ -1587,12 +1622,20 @@ func settingItems(tab string, data settingsData) []settingItem {
 		for count := 5; count <= 15; count++ {
 			resultChoices = append(resultChoices, settingChoice{value: fmt.Sprintf("%d", count), label: fmt.Sprintf("%d", count)})
 		}
+		uiScaleChoices := []settingChoice{
+			{"1", "100%"},
+			{"1.25", "125%"},
+			{"1.5", "150%"},
+			{"1.75", "175%"},
+			{"2", "200%"},
+		}
 		return []settingItem{
 			{key: "LangCode", title: "Language", description: "Language used by Wox", value: data.LangCode, choices: []settingChoice{{data.LangCode, data.LangCode}}},
 			{key: "ShowPosition", title: "Window position", description: "Display used when Wox opens", value: data.ShowPosition, choices: []settingChoice{{"mouse_screen", "Mouse display"}, {"active_screen", "Active display"}, {"last_location", "Last location"}, {"specific_screen", "Specific screen"}}},
 			{key: "ShowTray", title: "Tray icon", description: "Show Wox in the system tray or menu bar", value: boolValue(data.ShowTray), choices: boolChoices},
 			{key: "AppWidth", title: "Launcher width", description: "Logical width of the query and result window", value: fmt.Sprintf("%d", data.AppWidth), choices: widthChoices},
 			{key: "UiDensity", title: "UI density", description: "Spacing and row size across the launcher", value: data.UIDensity, choices: []settingChoice{{"compact", "Compact"}, {"normal", "Normal"}, {"comfortable", "Comfortable"}, {"large", "Large"}}},
+			{key: "UiScale", title: "Display scale", description: "Enlarges Wox windows for HiDPI screens that only report whole-number scaling", value: strconv.FormatFloat(setting.NormalizeUiScale(data.UIScale), 'f', -1, 64), choices: uiScaleChoices},
 			{key: "EnableQueryCompletionHint", title: "Query completion hints", description: "Show completion text while typing", value: boolValue(data.EnableQueryCompletionHint), choices: boolChoices},
 			{key: "MaxResultCount", title: "Maximum results", description: "Number of result rows visible before scrolling", value: fmt.Sprintf("%d", data.MaxResultCount), choices: resultChoices},
 			{key: "EnableGlance", title: "Glance", description: "Show glance content beside the query", value: boolValue(data.EnableGlance), choices: boolChoices},

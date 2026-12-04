@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"math"
-	"reflect"
 	"runtime"
 	"testing"
 	woxcomponent "wox/ui/launcher/component"
@@ -14,33 +13,107 @@ import (
 	woxwidget "wox/ui/widget"
 )
 
-// TestSettingsPaletteIgnoresLauncherTheme keeps form chrome stable while theme
-// previews and the launcher can still resolve arbitrary user colors.
-func TestSettingsPaletteIgnoresLauncherTheme(t *testing.T) {
+// TestSettingsPaletteFollowsLauncherTheme keeps the Settings window in the same
+// light or dark family as the launcher theme the user picked.
+//
+// This replaces an earlier contract that pinned Settings to dark regardless of
+// the selected theme. That made choosing Wox Light leave a black Settings
+// window, which read as a rendering bug next to the light theme preview.
+func TestSettingsPaletteFollowsLauncherTheme(t *testing.T) {
 	app := newApp(false, nil, woxui.NewWindowManager(), newAppInstanceRegistry(), nil, true, "", launcherWindowID)
 	defer app.cancel()
 	previousAppearance := woxui.DefaultAppearanceIsDark()
 	t.Cleanup(func() { woxui.SetDefaultAppearance(previousAppearance) })
-	want := settingsPalette()
+
+	darkWant := settingsPalette()
 	wantAlpha := uint8(191)
 	if runtime.GOOS == "linux" {
 		wantAlpha = 255
 	}
-	if want.Background.A != wantAlpha || (want.Surface.A == 0 || want.Surface.A == 255) || !themeColorIsDark(want.Background) {
-		t.Fatal("Settings must own a dark window tint, opaque on Linux, with translucent popup tints")
+	if darkWant.Background.A != wantAlpha || (darkWant.Surface.A == 0 || darkWant.Surface.A == 255) || !themeColorIsDark(darkWant.Background) {
+		t.Fatal("the fallback Settings theme must stay dark, opaque on Linux, with translucent popup tints")
 	}
-	for _, color := range []string{"#FFFFFFFF", "#FF0000FF", "#00000000"} {
-		app.applyTheme(themeData{AppBackgroundColor: color, ResultItemTitleColor: color, PreviewSplitLineColor: color})
-		if got := app.settingsSnapshot().palette; !reflect.DeepEqual(got, want) {
-			t.Fatalf("Settings inherited launcher theme %s", color)
+
+	for _, spec := range []struct {
+		background string
+		wantDark   bool
+	}{
+		{"#FFFFFFFF", false},
+		{"#FAFAFAFF", false},
+		{"#16161AFF", true},
+		{"#000000FF", true},
+	} {
+		app.applyTheme(themeData{AppBackgroundColor: spec.background, ResultItemTitleColor: spec.background, PreviewSplitLineColor: spec.background})
+		got := app.settingsSnapshot().palette
+		if got.Dark != spec.wantDark {
+			t.Fatalf("theme %s produced Settings Dark=%v, want %v", spec.background, got.Dark, spec.wantDark)
 		}
-		draftTheme, err := themeEditorDraftTheme(map[string]any{"SchemaVersion": 2, "ThemeId": "settings-palette-test", "ThemeName": "Preview", "AppBackgroundColor": color, "BaseBackgroundColor": color, "BaseTextColor": "#F7F7F8FF", "BaseAccentColor": "#F7F7F8FF"}, map[string]string{})
+		// The variant must line up with the launcher's own verdict, otherwise the
+		// window chrome and the panes inside would disagree.
+		if app.appearance.palette.isDark() != got.Dark {
+			t.Fatalf("theme %s: Settings Dark=%v disagrees with launcher", spec.background, got.Dark)
+		}
+		draftTheme, err := themeEditorDraftTheme(map[string]any{"SchemaVersion": 2, "ThemeId": "settings-palette-test", "ThemeName": "Preview", "AppBackgroundColor": spec.background, "BaseBackgroundColor": spec.background, "BaseTextColor": "#F7F7F8FF", "BaseAccentColor": "#F7F7F8FF"}, map[string]string{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		draft := paletteForTheme(draftTheme)
 		if draft.background != app.appearance.palette.background {
 			t.Fatalf("preview color %v does not match theme %v", draft.background, app.appearance.palette.background)
+		}
+	}
+}
+
+// TestSettingsPaletteVariantsStayReadable guards the light palette added above.
+// A light Settings window is only acceptable if text and active controls keep
+// their contrast, so this checks the pairs the widgets actually paint with.
+func TestSettingsPaletteVariantsStayReadable(t *testing.T) {
+	luminance := func(c woxui.Color) float64 {
+		values := []uint8{c.R, c.G, c.B}
+		weights := []float64{.2126, .7152, .0722}
+		value := float64(0)
+		for i, v := range values {
+			channel := float64(v) / 255
+			if channel <= .04045 {
+				channel /= 12.92
+			} else {
+				channel = math.Pow((channel+.055)/1.055, 2.4)
+			}
+			value += channel * weights[i]
+		}
+		return value
+	}
+	contrast := func(a, b woxui.Color) float64 {
+		x, y := luminance(a), luminance(b)
+		return (max(x, y) + .05) / (min(x, y) + .05)
+	}
+	for _, spec := range []struct {
+		name  string
+		theme woxcomponent.ControlTheme
+	}{
+		{"dark", settingsPaletteDark()},
+		{"light", settingsPaletteLight()},
+	} {
+		if spec.theme.Dark != (spec.name == "dark") {
+			t.Fatalf("%s palette carries the wrong Dark flag", spec.name)
+		}
+		if contrast(spec.theme.Text, spec.theme.Background) < 4.5 {
+			t.Fatalf("%s palette body text is unreadable on its window fill", spec.name)
+		}
+		if contrast(spec.theme.TextSecondary, spec.theme.Background) < 3 {
+			t.Fatalf("%s palette secondary text is too faint", spec.name)
+		}
+		// Accent is an opaque fill that carries AccentText, so both must stay legible.
+		if contrast(spec.theme.Accent, spec.theme.AccentText) < 4.5 {
+			t.Fatalf("%s palette accent label is unreadable", spec.name)
+		}
+		// The window fill has to actually look like its name: light must be the
+		// brighter surface and dark the dimmer one, or the variant does nothing.
+		if spec.name == "light" && luminance(spec.theme.Background) <= .5 {
+			t.Fatal("light palette window fill is not light")
+		}
+		if spec.name == "dark" && luminance(spec.theme.Background) >= .5 {
+			t.Fatal("dark palette window fill is not dark")
 		}
 	}
 }

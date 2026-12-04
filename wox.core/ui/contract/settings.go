@@ -199,7 +199,10 @@ type GeneralSettings struct {
 	HiddenPluginStores                 []string
 	AppWidth                           int
 	MaxResultCount                     int
-	UIDensity                          setting.UiDensity
+	UIDensity setting.UiDensity
+	// UIScale is the HiDPI multiplier layered on top of UIDensity, for desktops
+	// whose real display zoom never reaches the launcher as a fractional scale.
+	UIScale                            float64
 	ThemeID                            string
 	AppFontFamily                      string
 	EnableQueryCompletionHint          bool

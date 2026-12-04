@@ -27,6 +27,7 @@ func TestSettingsDataFromContract(t *testing.T) {
 		HiddenPluginStores:       []string{"flow"},
 		PrimaryGlance:            setting.GlanceRef{PluginId: "plugin-a", GlanceId: "weather"},
 		UIDensity:                setting.UiDensityCompact,
+		UIScale:                  2,
 		EnablePrivacyMode:        true,
 	}
 
@@ -36,6 +37,11 @@ func TestSettingsDataFromContract(t *testing.T) {
 	}
 	if data.MainHotkey != "Alt+Space" || data.LangCode != "zh_CN" || data.UIDensity != "compact" {
 		t.Fatalf("basic settings = %+v", data)
+	}
+	// The HiDPI multiplier has to survive the contract conversion; a missing
+	// mapping here silently pinned every window to the authored size.
+	if data.UIScale != 2 {
+		t.Fatalf("UIScale = %v, want 2", data.UIScale)
 	}
 	if !data.MainHotkeyRegistrationFailed {
 		t.Fatal("main hotkey registration failure was not copied")

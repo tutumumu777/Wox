@@ -11,7 +11,7 @@ func TestWoxSettingSyncClassification(t *testing.T) {
 	expected := map[string]string{}
 	for scope, fields := range map[string]string{
 		"platform": `EnableAutostart MainHotkey SelectionHotkey RefinementHotkey ActionPanelHotkey IgnoreHotkeysOnFullscreen
-			IgnoredHotkeyApps QueryHotkeys ResultBindings CustomPythonPath CustomNodejsPath HttpProxyEnabled HttpProxyUrl AppFontFamily`,
+			IgnoredHotkeyApps QueryHotkeys ResultBindings CustomPythonPath CustomNodejsPath HttpProxyEnabled HttpProxyUrl AppFontFamily UiScale`,
 		"local": `UseSoftwareRendering ShowDisplay CloudSyncServerUrl LastWindowPosition LastWindowX LastWindowY EnableOfflineMode InjectedActionUsages`,
 		"global": `NavigationBindings LogLevel UsePinYin SwitchInputMethodABC HideOnStart OnboardingFinished HideOnLostFocus ShowTray
 			LangCode QueryAliases TrayQueries LaunchMode StartPage ShowPosition AIProviders AIMCPServers AISkills AIDisabledBuiltinTools
