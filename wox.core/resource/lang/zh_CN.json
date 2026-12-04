@@ -1225,6 +1225,8 @@
   "ui_app_width_tips": "调整 Wox 窗口的宽度",
   "ui_interface_size": "界面大小",
   "ui_interface_size_tips": "调整界面文字和控件尺寸",
+  "ui_display_scale": "显示缩放",
+  "ui_display_scale_tips": "在只报告整数缩放的 HiDPI 屏幕上放大 Wox 窗口",
   "ui_interface_size_compact": "紧凑",
   "ui_interface_size_normal": "正常",
   "ui_interface_size_comfortable": "宽松",
