@@ -46,7 +46,7 @@ func (a *App) Hide(_ context.Context) error {
 func (a *App) Toggle(_ context.Context, options contract.ShowOptions) error {
 	visible := false
 	if err := a.runOnUI("read launcher visibility", func() {
-		visible = a.visible
+		visible = a.window != nil && a.window.IsVisible()
 	}); err != nil {
 		return err
 	}

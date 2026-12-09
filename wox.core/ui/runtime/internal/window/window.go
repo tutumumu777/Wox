@@ -294,6 +294,18 @@ func (w *Window) Hide() error {
 	return w.native.hide()
 }
 
+// IsVisible reports the native surface's current visibility on supported platforms.
+// Call on the UI thread so lifecycle decisions see the current mapped window.
+func (w *Window) IsVisible() bool {
+	if w == nil || w.native == nil {
+		return false
+	}
+	if native, ok := any(w.native).(interface{ isVisible() bool }); ok {
+		return native.isVisible()
+	}
+	return w.lifecycle.Load() != uint32(windowLifecycleClosed)
+}
+
 // SetMinSize updates the logical minimum used by native interactive resizing.
 func (w *Window) SetMinSize(size Size) error {
 	if w == nil || w.native == nil {

@@ -8,6 +8,8 @@ void wox_linux_note_stage(const char *stage) {
   (void)stage;
 }
 
+GdkFilterReturn filter_transient_focus(GdkXEvent *xevent, GdkEvent *event, gpointer data);
+
 // Simulate the WM's active-window property without running a desktop session.
 static void set_active(Display *display, Window window) {
   Atom active = XInternAtom(display, "_NET_ACTIVE_WINDOW", False);
@@ -67,6 +69,26 @@ int main(int argc, char **argv) {
   Window first_id = wox_linux_desktop_window_id(first);
   Window second_id = wox_linux_desktop_window_id(second);
   assert(first_id != None && second_id != None && first_id != second_id);
+  assert(wox_linux_desktop_is_visible(first));
+  assert(wox_linux_desktop_server_time(first) != CurrentTime);
+  wox_linux_desktop_filter_transient_focus(first);
+  for (int mode = NotifyGrab; mode <= NotifyWhileGrabbed; mode++) {
+    XEvent focus = {0};
+    focus.xfocus.type = FocusOut;
+    focus.xfocus.mode = mode;
+    focus.xfocus.detail = mode == NotifyWhileGrabbed ? NotifyInferior : NotifyNonlinear;
+    assert(filter_transient_focus(&focus, NULL, NULL) == GDK_FILTER_REMOVE);
+  }
+  XEvent focus = {0};
+  focus.xfocus.type = FocusOut;
+  focus.xfocus.mode = NotifyNormal;
+  assert(filter_transient_focus(&focus, NULL, NULL) == GDK_FILTER_CONTINUE);
+  focus.xfocus.mode = NotifyWhileGrabbed;
+  focus.xfocus.detail = NotifyNonlinear;
+  assert(filter_transient_focus(&focus, NULL, NULL) == GDK_FILTER_CONTINUE);
+  focus.xfocus.mode = NotifyNormal;
+  focus.xfocus.detail = NotifyInferior;
+  assert(filter_transient_focus(&focus, NULL, NULL) == GDK_FILTER_REMOVE);
   Window foreign = XCreateSimpleWindow(display, root, 10, 10, 300, 200, 0, 0, 0);
   XMapWindow(display, foreign);
   set_active(display, foreign);
@@ -78,7 +100,7 @@ int main(int argc, char **argv) {
   wox_linux_desktop_remember_focus(second);
   wox_linux_desktop_restore_focus(first);
   XClientMessageEvent activation = expect_message(display, "_NET_ACTIVE_WINDOW", foreign);
-  assert(activation.data.l[0] == 2 && activation.data.l[1] == CurrentTime);
+  assert(activation.data.l[0] == 2 && activation.data.l[1] != CurrentTime);
   assert(!wox_linux_desktop_can_restore_focus(first));
   assert(wox_linux_desktop_can_restore_focus(second));
   wox_linux_desktop_restore_focus(first);
@@ -109,7 +131,9 @@ int main(int argc, char **argv) {
   assert(activation.data.l[0] == 2);
   for (int remap = 0; remap < 2; remap++) {
     gtk_widget_hide(first);
+    assert(!wox_linux_desktop_is_visible(first));
     gtk_widget_show(first);
+    assert(wox_linux_desktop_is_visible(first));
     discard_mapping_messages(display);
     wox_linux_desktop_skip_taskbar(first);
     XClientMessageEvent state = expect_message(display, "_NET_WM_STATE", first_id);

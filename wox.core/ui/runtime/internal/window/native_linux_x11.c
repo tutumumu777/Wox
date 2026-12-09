@@ -50,6 +50,58 @@ unsigned long wox_linux_desktop_window_id(GtkWidget *widget) {
   return gdk_window != NULL && GDK_IS_X11_WINDOW(gdk_window) ? GDK_WINDOW_XID(gdk_window) : None;
 }
 
+// gtk_window_present defaults to timestamp 0 on X11, which GNOME rejects.
+// Keep the same activation timestamp for GTK and our EWMH request below.
+guint32 wox_linux_desktop_server_time(GtkWidget *widget) {
+  GdkWindow *gdk_window = gtk_widget_get_window(widget);
+  return gdk_window != NULL && GDK_IS_X11_WINDOW(gdk_window) ? gdk_x11_get_server_time(gdk_window) : 0;
+}
+
+void wox_linux_desktop_present(GtkWidget *widget) {
+  guint32 timestamp = wox_linux_desktop_server_time(widget);
+  gtk_window_present_with_time(GTK_WINDOW(widget), timestamp);
+}
+
+bool wox_linux_desktop_is_visible(GtkWidget *widget) {
+  GdkWindow *gdk_window = gtk_widget_get_window(widget);
+  if (gdk_window == NULL || !GDK_IS_X11_WINDOW(gdk_window)) {
+    return gtk_widget_get_visible(widget);
+  }
+  return gtk_widget_get_visible(widget) && gdk_window_is_viewable(gdk_window);
+}
+
+// Global X11 hotkeys hold a passive grab until their keys are released. GTK3's
+// public focus event omits the X11 mode, so discard only those temporary blurs
+// before they reach the shared hide-on-blur lifecycle. A NotifyInferior blur
+// is a move within Wox; other NotifyWhileGrabbed blurs may be real app switches.
+GdkFilterReturn filter_transient_focus(GdkXEvent *xevent, GdkEvent *event, gpointer data) {
+  (void)event;
+  (void)data;
+  XEvent *native = xevent;
+  if (native->type == FocusOut && (native->xfocus.mode == NotifyGrab || native->xfocus.mode == NotifyUngrab ||
+      native->xfocus.detail == NotifyInferior)) {
+    return GDK_FILTER_REMOVE;
+  }
+  return GDK_FILTER_CONTINUE;
+}
+
+void wox_linux_desktop_filter_transient_focus(GtkWidget *widget) {
+  GdkWindow *gdk_window = gtk_widget_get_window(widget);
+  if (gdk_window != NULL && GDK_IS_X11_WINDOW(gdk_window)) {
+    gdk_window_add_filter(gdk_window, filter_transient_focus, NULL);
+  }
+}
+
+// Release the hotkey's grab before GTK maps and focuses Wox. Otherwise the
+// FocusIn NotifyGrab/NotifyNormal pair can look like a real blur and re-hide it.
+void wox_linux_desktop_release_keyboard_grab(GtkWidget *widget) {
+  Display *display = x11_display(widget);
+  if (display != NULL) {
+    XUngrabKeyboard(display, CurrentTime);
+    XFlush(display);
+  }
+}
+
 // Foreign XIDs can disappear before we query them. GDK's default X handler
 // treats BadWindow as fatal, so this check must run inside an error trap.
 static bool x11_window_is_viewable(GdkDisplay *gdk_display, Display *display, Window xid) {
@@ -151,7 +203,7 @@ void wox_linux_desktop_activate(GtkWidget *widget) {
     event.xclient.message_type = property;
     event.xclient.format = 32;
     event.xclient.data.l[0] = 2;
-    event.xclient.data.l[1] = CurrentTime;
+    event.xclient.data.l[1] = wox_linux_desktop_server_time(widget);
     XSendEvent(display, DefaultRootWindow(display), False, SubstructureRedirectMask | SubstructureNotifyMask, &event);
   }
   XFlush(display);
@@ -178,7 +230,7 @@ void wox_linux_desktop_restore_focus(GtkWidget *widget) {
   event.xclient.message_type = property;
   event.xclient.format = 32;
   event.xclient.data.l[0] = 2;
-  event.xclient.data.l[1] = CurrentTime;
+  event.xclient.data.l[1] = wox_linux_desktop_server_time(widget);
   // The ClientMessage still names a foreign XID that may vanish after the
   // viewable check; keep the send inside a trap so GDK cannot abort on it.
   gdk_x11_display_error_trap_push(gdk_display);
@@ -198,6 +250,18 @@ void wox_linux_desktop_skip_taskbar(GtkWidget *widget) {
   (void)widget;
 }
 void wox_linux_desktop_activate(GtkWidget *widget) {
+  (void)widget;
+}
+void wox_linux_desktop_present(GtkWidget *widget) {
+  gtk_window_present(GTK_WINDOW(widget));
+}
+bool wox_linux_desktop_is_visible(GtkWidget *widget) {
+  return gtk_widget_get_visible(widget);
+}
+void wox_linux_desktop_filter_transient_focus(GtkWidget *widget) {
+  (void)widget;
+}
+void wox_linux_desktop_release_keyboard_grab(GtkWidget *widget) {
   (void)widget;
 }
 void wox_linux_desktop_restore_focus(GtkWidget *widget) {

@@ -3688,6 +3688,7 @@ WoxLinuxWindow *wox_linux_window_create(const char *title, float width, float he
   g_signal_connect(window->im_context, "preedit-changed", G_CALLBACK(on_ime_preedit_changed), window);
 
   gtk_widget_realize(window->window);
+  wox_linux_desktop_filter_transient_focus(window->window);
   gtk_widget_realize(window->gl_area);
   gtk_widget_realize(window->overlay_gl_area);
   apply_linux_background_effect(window);
@@ -3725,6 +3726,7 @@ static void show_main(void *data) {
   }
   window->epoch++;
   call->epoch = window->epoch;
+  wox_linux_desktop_release_keyboard_grab(window->window);
   window->visible = true;
   trace_linux_window_geometry(window, "show_begin");
   wox_linux_desktop_remember_focus(window->window);
@@ -3745,12 +3747,12 @@ static void show_main(void *data) {
   if (gdk_window != NULL) {
     gdk_window_raise(gdk_window);
     if (!window->nonactivating) {
-      gdk_window_focus(gdk_window, GDK_CURRENT_TIME);
+      gdk_window_focus(gdk_window, wox_linux_desktop_server_time(window->window));
     }
   }
   if (!window->nonactivating) {
     wox_linux_desktop_activate(window->window);
-    gtk_window_present(GTK_WINDOW(window->window));
+    wox_linux_desktop_present(window->window);
     gtk_widget_grab_focus(window->gl_area);
   }
   apply_utility_taskbar_hints(window);
@@ -3873,6 +3875,21 @@ int32_t wox_linux_window_get_bounds(WoxLinuxWindow *window, float *x, float *y, 
   *width = call.width;
   *height = call.height;
   return 0;
+}
+
+// Toggle uses the real mapped surface, not the cached Go visibility flag.
+static void is_visible_main(void *data) {
+  WoxWindowCall *call = data;
+  WoxLinuxWindow *window = call->window;
+  call->result = !window->closed && wox_linux_desktop_is_visible(window->window) ? 1 : 0;
+}
+
+int32_t wox_linux_window_is_visible(WoxLinuxWindow *window) {
+  if (window == NULL) {
+    return 0;
+  }
+  WoxWindowCall call = {.window = window};
+  return run_on_main_sync(is_visible_main, &call) ? call.result : 0;
 }
 
 typedef struct {
@@ -4314,7 +4331,7 @@ static void pick_file_main(void *data) {
   g_object_unref(dialog);
 
   if (!window->closed && window->visible) {
-    gtk_window_present(GTK_WINDOW(window->window));
+    wox_linux_desktop_present(window->window);
     gtk_widget_grab_focus(window->gl_area);
   }
 }
