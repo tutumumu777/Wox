@@ -294,16 +294,19 @@ func (w *Window) Hide() error {
 	return w.native.hide()
 }
 
-// IsVisible reports the native surface's current visibility on supported platforms.
-// Call on the UI thread so lifecycle decisions see the current mapped window.
-func (w *Window) IsVisible() bool {
+// NativeVisible reports the native surface's current mapped state and whether the
+// platform implements that query. Callers must keep their own visibility tracking
+// when ok is false: windowLifecycle models only open/closing/closed, so it cannot
+// tell a hidden window from a visible one.
+func (w *Window) NativeVisible() (bool, bool) {
 	if w == nil || w.native == nil {
-		return false
+		return false, false
 	}
-	if native, ok := any(w.native).(interface{ isVisible() bool }); ok {
-		return native.isVisible()
+	native, ok := any(w.native).(interface{ isVisible() bool })
+	if !ok {
+		return false, false
 	}
-	return w.lifecycle.Load() != uint32(windowLifecycleClosed)
+	return native.isVisible(), true
 }
 
 // SetMinSize updates the logical minimum used by native interactive resizing.
