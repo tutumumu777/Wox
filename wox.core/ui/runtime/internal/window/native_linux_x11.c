@@ -62,46 +62,6 @@ void wox_linux_desktop_present(GtkWidget *widget) {
   gtk_window_present_with_time(GTK_WINDOW(widget), timestamp);
 }
 
-bool wox_linux_desktop_is_visible(GtkWidget *widget) {
-  GdkWindow *gdk_window = gtk_widget_get_window(widget);
-  if (gdk_window == NULL || !GDK_IS_X11_WINDOW(gdk_window)) {
-    return gtk_widget_get_visible(widget);
-  }
-  return gtk_widget_get_visible(widget) && gdk_window_is_viewable(gdk_window);
-}
-
-// Global X11 hotkeys hold a passive grab until their keys are released. GTK3's
-// public focus event omits the X11 mode, so discard only those temporary blurs
-// before they reach the shared hide-on-blur lifecycle. A NotifyInferior blur
-// is a move within Wox; other NotifyWhileGrabbed blurs may be real app switches.
-GdkFilterReturn filter_transient_focus(GdkXEvent *xevent, GdkEvent *event, gpointer data) {
-  (void)event;
-  (void)data;
-  XEvent *native = xevent;
-  if (native->type == FocusOut && (native->xfocus.mode == NotifyGrab || native->xfocus.mode == NotifyUngrab ||
-      native->xfocus.detail == NotifyInferior)) {
-    return GDK_FILTER_REMOVE;
-  }
-  return GDK_FILTER_CONTINUE;
-}
-
-void wox_linux_desktop_filter_transient_focus(GtkWidget *widget) {
-  GdkWindow *gdk_window = gtk_widget_get_window(widget);
-  if (gdk_window != NULL && GDK_IS_X11_WINDOW(gdk_window)) {
-    gdk_window_add_filter(gdk_window, filter_transient_focus, NULL);
-  }
-}
-
-// Release the hotkey's grab before GTK maps and focuses Wox. Otherwise the
-// FocusIn NotifyGrab/NotifyNormal pair can look like a real blur and re-hide it.
-void wox_linux_desktop_release_keyboard_grab(GtkWidget *widget) {
-  Display *display = x11_display(widget);
-  if (display != NULL) {
-    XUngrabKeyboard(display, CurrentTime);
-    XFlush(display);
-  }
-}
-
 // Foreign XIDs can disappear before we query them. GDK's default X handler
 // treats BadWindow as fatal, so this check must run inside an error trap.
 static bool x11_window_is_viewable(GdkDisplay *gdk_display, Display *display, Window xid) {
@@ -254,15 +214,6 @@ void wox_linux_desktop_activate(GtkWidget *widget) {
 }
 void wox_linux_desktop_present(GtkWidget *widget) {
   gtk_window_present(GTK_WINDOW(widget));
-}
-bool wox_linux_desktop_is_visible(GtkWidget *widget) {
-  return gtk_widget_get_visible(widget);
-}
-void wox_linux_desktop_filter_transient_focus(GtkWidget *widget) {
-  (void)widget;
-}
-void wox_linux_desktop_release_keyboard_grab(GtkWidget *widget) {
-  (void)widget;
 }
 void wox_linux_desktop_restore_focus(GtkWidget *widget) {
   (void)widget;

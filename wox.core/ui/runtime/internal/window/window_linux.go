@@ -283,11 +283,6 @@ func (w *platformWindow) hide() error {
 	return nil
 }
 
-func (w *platformWindow) isVisible() bool {
-	native, err := w.openNative()
-	return err == nil && C.wox_linux_window_is_visible(native) != 0
-}
-
 // softwareRendering uses the preference until the GL rasterizer is initialized.
 func (w *platformWindow) softwareRendering() bool {
 	if native, err := w.openNative(); err == nil {

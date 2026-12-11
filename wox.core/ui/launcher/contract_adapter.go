@@ -42,28 +42,11 @@ func (a *App) Hide(_ context.Context) error {
 	return a.hideWindow(true)
 }
 
-// resolveToggleVisibility picks the state that decides whether Toggle hides or shows.
-// Platforms whose native layer cannot report mapped state keep the cached flag:
-// windowLifecycle models only open/closing/closed, so asking it would report a
-// hidden window as visible and leave the launcher stuck hidden.
-func resolveToggleVisibility(cached, native, nativeSupported bool) bool {
-	if !nativeSupported {
-		return cached
-	}
-	return native
-}
-
 // Toggle changes launcher visibility using core-owned placement policy.
 func (a *App) Toggle(_ context.Context, options contract.ShowOptions) error {
 	visible := false
 	if err := a.runOnUI("read launcher visibility", func() {
-		cached, native, nativeSupported := a.visible, false, false
-		// X11 can unmap a window without this cached flag noticing, so trust the
-		// native surface where the platform can report it.
-		if a.window != nil {
-			native, nativeSupported = a.window.NativeVisible()
-		}
-		visible = resolveToggleVisibility(cached, native, nativeSupported)
+		visible = a.visible
 	}); err != nil {
 		return err
 	}
