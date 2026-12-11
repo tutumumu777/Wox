@@ -3025,10 +3025,14 @@ static void present_linux_window_now(WoxLinuxWindow *window) {
 
 static void stop_linux_animation_frames(WoxLinuxWindow *window);
 
+static void hide_native(WoxLinuxWindow *window, bool restore_previous);
+static void cancel_blur_hide(WoxLinuxWindow *window);
+
 static void hide_native(WoxLinuxWindow *window, bool restore_previous) {
   if (window == NULL) {
     return;
   }
+  cancel_blur_hide(window);
   end_layer_shell_move(window);
   if (window->closed || !window->visible) {
     return;
@@ -3242,10 +3246,45 @@ static void on_scale_changed(GObject *object, GParamSpec *specification, gpointe
   }
 }
 
+// A passive hotkey grab emits a transient FocusOut that a FocusIn cancels within
+// tens of ms. Hiding on that instant blur makes the launcher flash and vanish, so
+// the user presses again. Defer the hide and re-check the real X input focus: if it
+// is still on Wox the blur was transient; only a genuine app switch hides.
+static gboolean blur_hide_recheck(gpointer data) {
+  WoxLinuxWindow *window = data;
+  g_object_set_data(G_OBJECT(window->window), "wox-blur-hide", NULL);
+  if (window->closed || !window->visible || !window->hide_on_blur) {
+    return G_SOURCE_REMOVE;
+  }
+  if (wox_linux_desktop_focus_on_widget(window->window)) {
+    return G_SOURCE_REMOVE;
+  }
+  hide_native(window, false);
+  return G_SOURCE_REMOVE;
+}
+
+static void schedule_blur_hide(WoxLinuxWindow *window) {
+  gpointer existing = g_object_get_data(G_OBJECT(window->window), "wox-blur-hide");
+  if (existing != NULL) {
+    return;
+  }
+  guint id = g_timeout_add(80, blur_hide_recheck, window);
+  g_object_set_data(G_OBJECT(window->window), "wox-blur-hide", GUINT_TO_POINTER(id));
+}
+
+static void cancel_blur_hide(WoxLinuxWindow *window) {
+  gpointer existing = g_object_get_data(G_OBJECT(window->window), "wox-blur-hide");
+  if (existing != NULL) {
+    g_source_remove(GPOINTER_TO_UINT(existing));
+    g_object_set_data(G_OBJECT(window->window), "wox-blur-hide", NULL);
+  }
+}
+
 static gboolean on_focus_in(GtkWidget *widget, GdkEventFocus *event, gpointer data) {
   (void)widget;
   (void)event;
   WoxLinuxWindow *window = data;
+  cancel_blur_hide(window);
   if (!window->closed && window->visible) {
     g_hash_table_remove_all(window->pressed_keys);
     if (window->input_enabled) {
@@ -3280,7 +3319,7 @@ static gboolean on_focus_out(GtkWidget *widget, GdkEventFocus *event, gpointer d
   wox_linux_desktop_clear_focus(window->window);
   emit_focus(window, false);
   if (!window->closed && window->hide_on_blur && window->visible) {
-    hide_native(window, false);
+    schedule_blur_hide(window);
   }
   return FALSE;
 }
@@ -3304,6 +3343,7 @@ static void on_window_destroy(GtkWidget *widget, gpointer data) {
   uintptr_t context = window->context;
   uint64_t epoch = window->epoch;
   bool active = window->active;
+  cancel_blur_hide(window);
   window->closed = true;
   window->visible = false;
   window->active = false;

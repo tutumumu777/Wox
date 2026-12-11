@@ -15,6 +15,7 @@ void wox_linux_desktop_skip_taskbar(GtkWidget *widget);
 void wox_linux_desktop_activate(GtkWidget *widget);
 guint32 wox_linux_desktop_server_time(GtkWidget *widget);
 void wox_linux_desktop_present(GtkWidget *widget);
+bool wox_linux_desktop_focus_on_widget(GtkWidget *widget);
 void wox_linux_desktop_resize(GtkWidget *widget, int width, int height);
 unsigned long wox_linux_desktop_window_id(GtkWidget *widget);
 int wox_linux_desktop_compositor_present(GtkWidget *widget);

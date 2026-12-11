@@ -57,6 +57,42 @@ guint32 wox_linux_desktop_server_time(GtkWidget *widget) {
   return gdk_window != NULL && GDK_IS_X11_WINDOW(gdk_window) ? gdk_x11_get_server_time(gdk_window) : 0;
 }
 
+// True when the X input focus still sits on this widget's toplevel or a descendant.
+// Used to re-check after a transient blur: passive-grab FocusOut is cancelled by a
+// FocusIn within tens of ms, so focus remains on Wox; a real app switch moves it away.
+bool wox_linux_desktop_focus_on_widget(GtkWidget *widget) {
+  GdkWindow *gdk_window = gtk_widget_get_window(widget);
+  if (gdk_window == NULL || !GDK_IS_X11_WINDOW(gdk_window)) {
+    return false;
+  }
+  Display *display = x11_display(widget);
+  if (display == NULL) {
+    return false;
+  }
+  Window toplevel = GDK_WINDOW_XID(gdk_window);
+  Window focus = None;
+  int revert = 0;
+  XGetInputFocus(display, &focus, &revert);
+  if (focus == None || focus == PointerRoot) {
+    return false;
+  }
+  Window node = focus;
+  for (int depth = 0; depth < 16 && node != None; depth++) {
+    if (node == toplevel) {
+      return true;
+    }
+    Window root = None, parent = None, *children = NULL;
+    unsigned int n = 0;
+    if (!XQueryTree(display, node, &root, &parent, &children, &n)) {
+      if (children) XFree(children);
+      return false;
+    }
+    if (children) XFree(children);
+    node = parent;
+  }
+  return false;
+}
+
 void wox_linux_desktop_present(GtkWidget *widget) {
   guint32 timestamp = wox_linux_desktop_server_time(widget);
   gtk_window_present_with_time(GTK_WINDOW(widget), timestamp);
@@ -214,6 +250,10 @@ void wox_linux_desktop_activate(GtkWidget *widget) {
 }
 void wox_linux_desktop_present(GtkWidget *widget) {
   gtk_window_present(GTK_WINDOW(widget));
+}
+bool wox_linux_desktop_focus_on_widget(GtkWidget *widget) {
+  (void)widget;
+  return false;
 }
 void wox_linux_desktop_restore_focus(GtkWidget *widget) {
   (void)widget;
