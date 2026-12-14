@@ -3253,13 +3253,16 @@ static void on_scale_changed(GObject *object, GParamSpec *specification, gpointe
 static gboolean blur_hide_recheck(gpointer data) {
   WoxLinuxWindow *window = data;
   g_object_set_data(G_OBJECT(window->window), "wox-blur-hide", NULL);
-  if (window->closed || !window->visible || !window->hide_on_blur) {
+  if (window->closed || !window->visible) {
     return G_SOURCE_REMOVE;
   }
   if (wox_linux_desktop_focus_on_widget(window->window)) {
+    // Transient grab blur: focus never left Wox. Do not report focus loss, so the
+    // Go hide-on-blur path never fires and the launcher stays up.
     return G_SOURCE_REMOVE;
   }
-  hide_native(window, false);
+  // Genuine focus loss: report it; Go hide-on-blur (if enabled) hides the window.
+  emit_focus(window, false);
   return G_SOURCE_REMOVE;
 }
 
@@ -3317,8 +3320,10 @@ static gboolean on_focus_out(GtkWidget *widget, GdkEventFocus *event, gpointer d
     return FALSE;
   }
   wox_linux_desktop_clear_focus(window->window);
-  emit_focus(window, false);
-  if (!window->closed && window->hide_on_blur && window->visible) {
+  // Defer reporting focus loss: a passive-grab FocusOut is cancelled by a FocusIn
+  // within tens of ms. Reporting it immediately makes Go hide-on-blur fire and the
+  // launcher flash/vanish. Re-check real X focus first (see blur_hide_recheck).
+  if (!window->closed && window->visible) {
     schedule_blur_hide(window);
   }
   return FALSE;
